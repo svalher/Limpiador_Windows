@@ -7,6 +7,7 @@
         de ESTE Windows (detecta politicas movidas por una actualizacion),
       - que las apps siguen quitadas, tanto del usuario como la copia provisionada,
       - que los servicios de Windows Update no estan deshabilitados,
+      - que WSAIFabricSvc sigue en Manual,
       - y hace una busqueda real de actualizaciones.
     Termina con codigo 0 si todo esta bien, o 2 si hubo fallas.
     Uso: powershell.exe -ExecutionPolicy Bypass -File .\02-Verificar.ps1
@@ -158,6 +159,22 @@ foreach ($s in 'wuauserv','BITS','UsoSvc','WaaSMedicSvc','CryptSvc','DoSvc','Tru
 }
 $dt = Get-Service -Name 'DiagTrack' -ErrorAction SilentlyContinue
 if ($dt) { Write-Host "  Info   DiagTrack: Inicio $($dt.StartType), Estado $($dt.Status)" }
+$archivoFabric = Join-Path (Join-Path $env:SystemDrive 'DebloatRespaldo') 'estado-wsaifabric.txt'
+$regFabric = Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\WSAIFabricSvc' -ErrorAction SilentlyContinue
+if ($null -eq $regFabric) {
+    Write-Host '  Info   WSAIFabricSvc no existe en este equipo'
+} else {
+    $inicioFabric = "$($regFabric.Start)"
+    if ($inicioFabric -eq '3') {
+        Write-Host '  OK     WSAIFabricSvc: Manual'
+    } elseif ($inicioFabric -eq '2' -and (Test-Path $archivoFabric)) {
+        Anotar-Falla 'WSAIFabricSvc volvio a Automatico (esperado Manual). Vuelve a ejecutar 01-Aplicar.ps1'
+    } elseif ($inicioFabric -eq '4') {
+        Write-Host '  Info   WSAIFabricSvc: Deshabilitado'
+    } else {
+        Write-Host "  Info   WSAIFabricSvc: Start=$inicioFabric (2 = Automatico)"
+    }
+}
 
 # --- 5. Busqueda real de actualizaciones (API oficial de Windows Update) ------
 Write-Host "`n[5/5] Busqueda de actualizaciones (puede tardar 1-5 minutos)" -ForegroundColor Cyan

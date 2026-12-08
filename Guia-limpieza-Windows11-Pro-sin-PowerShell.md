@@ -1,6 +1,6 @@
 # Guía: limpieza de Windows 11 Pro sin PowerShell
 
-Versión del 3 de diciembre de 2026 · Sergio Valdez Hernández
+Versión del 8 de diciembre de 2026 · Sergio Valdez Hernández
 
 ## Resumen
 
@@ -153,6 +153,19 @@ Apagar este servicio detiene el envío de los datos de diagnóstico que quedan e
 6. En **Tipo de inicio**, elige **Deshabilitado**.
 7. Presiona **Aceptar**.
 
+## Paso 5b: servicio WSAIFabricSvc a Manual
+
+WSAIFabricSvc (Windows AI Fabric Service) da soporte a las funciones de IA locales; Recall, Click to Do y Subtítulos en directo dependen de él. En **Manual** deja de iniciar con Windows, pero puede arrancar si una función lo pide. No lo pongas en Deshabilitado: hay reportes de inestabilidad al hacerlo.
+
+1. Presiona **Windows + R**, escribe `services.msc` y presiona Enter.
+2. Busca el servicio de IA de Windows (en inglés, **Windows AI Fabric Service**) y haz doble clic.
+3. Confirma que arriba diga **Nombre de servicio: WSAIFabricSvc**. Si dice otra cosa, cierra sin cambiar nada.
+4. Anota el **Tipo de inicio** actual (por ejemplo, Automático o Automático (inicio retrasado)). Lo necesitas para revertir.
+5. En **Tipo de inicio**, elige **Manual**.
+6. Presiona **Aceptar**. No hace falta detenerlo: después del siguiente reinicio ya no arranca solo.
+
+Si al presionar Aceptar aparece "Acceso denegado", Windows protege ese servicio en tu versión: déjalo como está.
+
 ## Paso 6: ajustes manuales en Configuración
 
 Estos ajustes son de tu cuenta y no tienen una directiva equivalente en Pro. Abre Configuración con **Windows + I**. Los nombres pueden variar un poco según la actualización.
@@ -220,6 +233,7 @@ Windows Registry Editor Version 5.00
 ```
 
 - **Apps (paso 4):** reinstálalas desde **Microsoft Store**, buscándolas por nombre.
+- **WSAIFabricSvc (paso 5b):** en `services.msc`, regresa el "Tipo de inicio" al que anotaste y presiona **Aceptar**.
 - **DiagTrack (paso 5):** en `services.msc`, regresa el "Tipo de inicio" al que anotaste (normalmente Automático), presiona **Aplicar** y luego **Iniciar**.
 - **Recall:** con la directiva 7 en "No configurada", Recall vuelve a estar disponible. Puede tardar en reinstalarse, porque Windows lo descarga como componente.
 - **Todo de una vez:** presiona **Windows + R**, escribe `rstrui`, elige el punto "Antes de debloat" y sigue el asistente. Presiona antes **Detectar programas afectados** para ver qué se desinstalaría. Esto regresa el registro y la configuración del sistema, y quita programas, drivers y actualizaciones instalados después del punto. Las apps desinstaladas pueden no volver, así que reinstálalas desde la Tienda si las necesitas. Tus archivos personales no se tocan.

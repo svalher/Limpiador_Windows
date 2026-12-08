@@ -19,6 +19,9 @@
       - Despues de cada eliminacion vuelve a consultar el sistema; si el paquete
         sigue ahi, lo cuenta como error (evita fallos silenciosos).
       - Al final muestra el total de errores y termina con codigo 2 si hubo alguno.
+      - Pone el servicio WSAIFabricSvc (Windows AI Fabric Service) en Manual: deja de
+        iniciar con Windows, pero puede arrancar si una funcion de IA lo pide.
+        Guarda su tipo de inicio original para 03-Revertir.ps1.
 
     Respaldo y registro: C:\DebloatRespaldo     Para revertir: 03-Revertir.ps1
     (Texto sin acentos a proposito, para evitar problemas de codificacion en PowerShell 5.1.)
@@ -67,7 +70,7 @@ $fecha = Get-Date -Format 'yyyyMMdd-HHmmss'
 Start-Transcript -Path (Join-Path $respaldo "aplicar-$fecha.log") | Out-Null
 
 # --- 1. Punto de restauracion ----------------------------------------------
-Write-Host "`n[1/6] Punto de restauracion" -ForegroundColor Cyan
+Write-Host "`n[1/7] Punto de restauracion" -ForegroundColor Cyan
 $descPunto = "Antes de debloat $fecha"
 try {
     Enable-ComputerRestore -Drive "$env:SystemDrive\"
@@ -94,7 +97,7 @@ if ($creado) {
 }
 
 # --- 2. Politicas de registro (verificadas contra ADMX, con respaldo) ------
-Write-Host "`n[2/6] Politicas: telemetria, privacidad, IA y Widgets" -ForegroundColor Cyan
+Write-Host "`n[2/7] Politicas: telemetria, privacidad, IA y Widgets" -ForegroundColor Cyan
 
 $politicas = @(
     @{ Ruta = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection';  Nombre = 'AllowTelemetry';                 Valor = 1; Desc = 'Datos de diagnostico: nivel Requerido (minimo en Pro)' }
@@ -228,7 +231,7 @@ foreach ($p in $politicas) {
 }
 
 # --- 3. Componente opcional Recall ------------------------------------------
-Write-Host "`n[3/6] Componente Recall" -ForegroundColor Cyan
+Write-Host "`n[3/7] Componente Recall" -ForegroundColor Cyan
 $archivoRecall = Join-Path $respaldo 'estado-recall.txt'
 $recall = $null
 $motivo = ''
@@ -256,7 +259,7 @@ if ($null -eq $recall) {
 }
 
 # --- 4. Apps preinstaladas --------------------------------------------------
-Write-Host "`n[4/6] Apps preinstaladas" -ForegroundColor Cyan
+Write-Host "`n[4/7] Apps preinstaladas" -ForegroundColor Cyan
 $apps = @(
     'Microsoft.Copilot'                       # Copilot
     'Microsoft.MicrosoftOfficeHub'            # Microsoft 365 Copilot (lanzador)
@@ -325,7 +328,7 @@ foreach ($a in $apps) {
 }
 
 # --- 5. Servicio DiagTrack (opcional) --------------------------------------
-Write-Host "`n[5/6] Servicio DiagTrack" -ForegroundColor Cyan
+Write-Host "`n[5/7] Servicio DiagTrack" -ForegroundColor Cyan
 if ($DesactivarDiagTrack) {
     $archivoSvc = Join-Path $respaldo 'estado-diagtrack.txt'
     $svc = Get-Service -Name 'DiagTrack' -ErrorAction SilentlyContinue
@@ -350,8 +353,43 @@ if ($DesactivarDiagTrack) {
     Write-Host '  Omitido (usa -DesactivarDiagTrack si lo quieres).'
 }
 
-# --- 6. Comprobar que Windows Update no fue tocado -------------------------
-Write-Host "`n[6/6] Servicios de Windows Update" -ForegroundColor Cyan
+# --- 6. Servicio WSAIFabricSvc (Windows AI Fabric Service) a Manual --------
+Write-Host "`n[6/7] Servicio WSAIFabricSvc (Windows AI Fabric Service) a Manual" -ForegroundColor Cyan
+$archivoFabric = Join-Path $respaldo 'estado-wsaifabric.txt'
+$claveFabric   = 'HKLM:\SYSTEM\CurrentControlSet\Services\WSAIFabricSvc'
+$fabric = Get-Service -Name 'WSAIFabricSvc' -ErrorAction SilentlyContinue
+if ($null -eq $fabric) {
+    Write-Host '  El servicio WSAIFabricSvc no existe en este equipo. Nada que hacer.'
+} else {
+    # Tipo de inicio real (registro): 2 = Automatico, 3 = Manual, 4 = Deshabilitado
+    $regFabric = Get-ItemProperty -Path $claveFabric -ErrorAction SilentlyContinue
+    $inicio    = "$($regFabric.Start)"
+    $retrasado = '0'
+    if ($null -ne $regFabric.DelayedAutostart) { $retrasado = "$([int]$regFabric.DelayedAutostart)" }
+    if (-not (Test-Path $archivoFabric)) { Set-Content -Path $archivoFabric -Value "$inicio,$retrasado" }
+    if ($inicio -eq '3') {
+        Write-Host '  OK  WSAIFabricSvc ya estaba en Manual  [ya estaba aplicada]'
+    } elseif ($inicio -eq '4') {
+        Write-Host '  --  WSAIFabricSvc esta Deshabilitado. Se deja asi (no se cambia a Manual).' -ForegroundColor Yellow
+    } else {
+        try {
+            Set-Service -Name 'WSAIFabricSvc' -StartupType Manual
+            $nuevo = "$((Get-ItemProperty -Path $claveFabric).Start)"
+            if ($nuevo -eq '3') {
+                Write-Host '  OK  WSAIFabricSvc en Manual (comprobado). Sigue activo hasta reiniciar; despues solo arranca si una funcion de IA lo pide.'
+            } else {
+                Anotar-Error "WSAIFabricSvc quedo con Start=$nuevo, se esperaba 3 (Manual)"
+            }
+        } catch {
+            Anotar-Error "WSAIFabricSvc: $($_.Exception.Message)"
+            Write-Host '         Alternativa: services.msc > abre el servicio cuyo "Nombre de servicio" es WSAIFabricSvc >' -ForegroundColor Yellow
+            Write-Host '         Tipo de inicio = Manual > Aceptar.' -ForegroundColor Yellow
+        }
+    }
+}
+
+# --- 7. Comprobar que Windows Update no fue tocado -------------------------
+Write-Host "`n[7/7] Servicios de Windows Update" -ForegroundColor Cyan
 foreach ($s in 'wuauserv','BITS','UsoSvc','WaaSMedicSvc','CryptSvc','DoSvc','TrustedInstaller') {
     $x = Get-Service -Name $s -ErrorAction SilentlyContinue
     if ($null -eq $x) { Write-Host "  ??  $s no encontrado" -ForegroundColor Yellow; continue }

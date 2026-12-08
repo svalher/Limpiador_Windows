@@ -1,6 +1,6 @@
 # Guía: limpieza de Windows 11 Pro sin herramientas externas (con PowerShell)
 
-Versión del 3 de diciembre de 2026 · Sergio Valdez Hernández
+Versión del 8 de diciembre de 2026 · Sergio Valdez Hernández
 
 ## Resumen
 
@@ -11,6 +11,7 @@ Con tres scripts de PowerShell y unos ajustes en Configuración, se reducen la t
 - Telemetría en el nivel más bajo que permite Pro ("Requerido"), sin ID de publicidad, sin historial de actividad y sin experiencias personalizadas.
 - Recall eliminado del equipo. Click to Do y la IA de Paint (Cocreator, relleno generativo, Image Creator) desactivados.
 - Widgets desactivados y sin resultados de Bing al buscar en el menú Inicio.
+- Servicio WSAIFabricSvc (Windows AI Fabric Service) en Manual: deja de iniciar con Windows.
 - Copilot, Microsoft 365 Copilot, Noticias, El tiempo, Solitario, Power Automate, Centro de opiniones y Clipchamp desinstalados. Outlook nuevo, Teams y To Do solo si los pides.
 
 **Qué no se puede lograr en Pro:**
@@ -80,9 +81,9 @@ Guarda los tres scripts en una carpeta y deja que el propio analizador de PowerS
 
     | Archivo | SHA256 |
     | --- | --- |
-    | 01-Aplicar.ps1 | 81877F93E48106DE8DDF25C66BBA064D668CA2B80F6F64BBDA56210CA545302A |
-    | 02-Verificar.ps1 | F6B739191306E561ACE65E661BE54225707B1A5D9A616D7E8357CB99C71C9AB6 |
-    | 03-Revertir.ps1 | F9DABC4BFEAD65ECECE9C32A6FA472F747FBF99EBC3D9751BEFD7AD6DD317763 |
+    | 01-Aplicar.ps1 | EFB094AC8F698DA3C5DD90DC302614637ECE8FF2B1F8693E6412E50A6E923456 |
+    | 02-Verificar.ps1 | 062D43BB972C168519BE0B4B5812E28A8BF452FA077ADBD09956AFC1BD647FF4 |
+    | 03-Revertir.ps1 | 540E628942C23F294AD0F32F1013E02EAF5C19CB586150BEA9843FD90820B293 |
 
 4. Revisa la sintaxis con el analizador oficial de PowerShell. Esto **no ejecuta** los scripts, solo los lee:
 
@@ -120,14 +121,15 @@ powershell.exe -ExecutionPolicy Bypass -File .\01-Aplicar.ps1 -DesactivarDiagTra
 | `-DesactivarDiagTrack` | Detiene y deshabilita el servicio "Experiencias del usuario y telemetría asociadas", que es el que envía los datos de diagnóstico. | Si quieres el mínimo envío posible. A cambio, Microsoft deja de recibir reportes cuando falla una actualización. Windows Update sigue funcionando. |
 | `-IncluirOpcionales` | También quita Outlook (nuevo), Teams y To Do. | Solo si no usas esas apps. Si tu escuela usa Teams o correo de Microsoft 365, no la uses. |
 
-**Qué vas a ver**, en seis bloques:
+**Qué vas a ver**, en siete bloques:
 
 1. **Punto de restauración.** Debe decir `OK  Punto de restauracion creado y comprobado`. Si ya había uno de las últimas 24 horas, o la Protección del sistema está apagada, te avisa y te pide escribir `SI` para seguir sin crear otro. Cualquier otra respuesta cancela sin cambiar nada.
 2. **Políticas.** Diecisiete líneas `OK`. Antes de cambiar algo, guarda el valor original de cada clave en `C:\DebloatRespaldo\respaldo-registro.json`.
 3. **Componente Recall.** Lo deshabilita si estaba activo. Si dice que no existe, está bien.
 4. **Apps.** `Quitada` o `No instalada` por cada app. También quita la copia "provisionada", la que se instalaría en un usuario nuevo.
 5. **DiagTrack.** Dice `Omitido` si no usaste la opción.
-6. **Servicios de Windows Update.** Muestra siete servicios. Ninguno debe aparecer en rojo ni como `Disabled`. El script no los toca: este bloque es solo una comprobación.
+6. **WSAIFabricSvc.** Lo pone en Manual y lo comprueba. Si ya estaba en Manual dice "ya estaba aplicada"; si estaba Deshabilitado, lo deja así. Guarda el tipo de inicio original en `C:\DebloatRespaldo\estado-wsaifabric.txt`.
+7. **Servicios de Windows Update.** Muestra siete servicios. Ninguno debe aparecer en rojo ni como `Disabled`. El script no los toca: este bloque es solo una comprobación.
 
 Si alguna línea dice `ERROR`, el script sigue con lo demás. Al final revisa el registro completo en `C:\DebloatRespaldo\aplicar-<fecha>.log`.
 
@@ -177,7 +179,7 @@ Reinicia, ejecuta el script de verificación y confirma que Windows Update busca
     - **Políticas:** 17 líneas `OK`.
     - **Recall:** `Disabled`, `DisabledWithPayloadRemoved` o "no aparece".
     - **Apps:** todas con `No instalada`.
-    - **Servicios de Windows Update:** ninguno en `Disabled`.
+    - **Servicios de Windows Update:** ninguno en `Disabled`, y `WSAIFabricSvc: Manual`.
     - **Búsqueda de actualizaciones:** usa la API oficial de Windows Update (`Microsoft.Update.Session`) y tarda de 1 a 5 minutos. Debe decir `OK  Windows Update respondio` y mostrar cuántas actualizaciones hay pendientes. Cero también es correcto.
 4. Al final debe aparecer `Todo correcto.`. Si hay líneas `FALLA`, vuelve a ejecutar `01-Aplicar.ps1`, reinicia y verifica otra vez. Si la falla está en Windows Update, revisa el registro del paso 2 antes de cualquier otra cosa.
 5. Confírmalo también a mano: **Configuración → Windows Update → Buscar actualizaciones** debe buscar y descargar sin errores.
@@ -204,8 +206,11 @@ Todas las claves son DWORD. Las de `HKLM` afectan a todo el equipo y las de `HKC
 | Click to Do apagado | `HKLM` y `HKCU` `\SOFTWARE\Policies\Microsoft\Windows\WindowsAI` | `DisableClickToDo` = 1 |
 | Paint sin IA | `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint` | `DisableCocreator` = 1, `DisableGenerativeFill` = 1, `DisableImageCreator` = 1 |
 | Widgets apagados | `HKLM\SOFTWARE\Policies\Microsoft\Dsh` | `AllowNewsAndInterests` = 0 |
+| WSAIFabricSvc en Manual (servicio, no política) | `HKLM\SYSTEM\CurrentControlSet\Services\WSAIFabricSvc` | `Start` = 3 (Manual). Se cambia con `Set-Service`, no escribiendo el registro. |
 
 **Notas que conviene saber:**
+
+- WSAIFabricSvc (Windows AI Fabric Service) da soporte a las funciones de IA locales; Recall, Click to Do y Subtítulos en directo dependen de él. En Manual no arranca con Windows, pero puede iniciarse si una función lo pide, así que Subtítulos en directo sigue disponible. No se deshabilita: hay reportes de inestabilidad al hacerlo. Microsoft no tiene documentación pública de este servicio.
 
 - Las políticas de Paint **no** van en la clave `WindowsAI`, aunque muchas guías lo dicen. Microsoft documenta que se guardan en `...\CurrentVersion\Policies\Paint`.
 - La documentación web de Microsoft lista `DisableClickToDo` solo para compilaciones Insider, pero las plantillas de Windows 11 26H2 ya la incluyen como "Deshabilitar Click to Do".
@@ -249,8 +254,9 @@ El script:
 1. Lee `C:\DebloatRespaldo\respaldo-registro.json` y regresa cada valor a como estaba. Si un valor no existía antes, lo borra.
 2. Vuelve a habilitar Recall solo si estaba habilitado antes.
 3. Regresa DiagTrack a su tipo de inicio original, si lo habías desactivado.
-4. Muestra las apps que se quitaron. Esas se reinstalan a mano desde **Microsoft Store**, buscándolas por nombre.
-5. Si todo salió bien, renombra los archivos de respaldo como "usados". Si hubo errores, los conserva para reintentar.
+4. Regresa WSAIFabricSvc a su tipo de inicio original (incluido "Automático (inicio retrasado)" si era el caso).
+5. Muestra las apps que se quitaron. Esas se reinstalan a mano desde **Microsoft Store**, buscándolas por nombre.
+6. Si todo salió bien, renombra los archivos de respaldo como "usados". Si hubo errores, los conserva para reintentar.
 
 Si aplicaste Widgets con gpedit, pon también **Permitir widgets** en **No configurada**. Después reinicia.
 
@@ -268,9 +274,9 @@ Después de cada actualización anual de Windows (por ejemplo, de 26H2 a 27H2), 
 
 | Archivo | Líneas | Qué hace | ¿Cambia algo? |
 | --- | --- | --- | --- |
-| `01-Aplicar.ps1` | 375 | Crea el punto de restauración, guarda el respaldo, aplica las políticas, quita Recall y las apps, y opcionalmente DiagTrack | Sí |
-| `02-Verificar.ps1` | 185 | Revisa políticas, Recall, apps y servicios, y hace una búsqueda real en Windows Update | No |
-| `03-Revertir.ps1` | 127 | Restaura los valores del respaldo, Recall y DiagTrack, y lista las apps para reinstalarlas | Sí |
+| `01-Aplicar.ps1` | 413 | Crea el punto de restauración, guarda el respaldo, aplica las políticas, quita Recall y las apps, pone WSAIFabricSvc en Manual y opcionalmente apaga DiagTrack | Sí |
+| `02-Verificar.ps1` | 202 | Revisa políticas, Recall, apps y servicios, y hace una búsqueda real en Windows Update | No |
+| `03-Revertir.ps1` | 163 | Restaura los valores del respaldo, Recall, DiagTrack y WSAIFabricSvc, y lista las apps para reinstalarlas | Sí |
 
 Todos se detienen si no se ejecutan como administrador (`#Requires -RunAsAdministrator`) o si se abren en PowerShell 7. Los respaldos y registros quedan en `C:\DebloatRespaldo`: no borres esa carpeta mientras quieras poder revertir.
 

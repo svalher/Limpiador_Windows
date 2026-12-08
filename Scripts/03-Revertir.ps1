@@ -5,7 +5,7 @@
       - Devuelve cada valor de registro a su estado original (o lo borra si no existia)
         y lo vuelve a leer para comprobarlo.
       - Vuelve a habilitar Recall si estaba habilitado antes.
-      - Restaura el tipo de inicio original de DiagTrack.
+      - Restaura el tipo de inicio original de DiagTrack y de WSAIFabricSvc.
       - Lista las apps quitadas para reinstalarlas desde Microsoft Store.
     Si hay algun error, CONSERVA el respaldo para que puedas volver a intentarlo.
     Termina con codigo 0 si todo salio bien, o 2 si hubo errores.
@@ -34,7 +34,7 @@ $fecha = Get-Date -Format 'yyyyMMdd-HHmmss'
 Start-Transcript -Path (Join-Path $respaldo "revertir-$fecha.log") | Out-Null
 
 # --- 1. Registro ------------------------------------------------------------
-Write-Host "`n[1/4] Registro" -ForegroundColor Cyan
+Write-Host "`n[1/5] Registro" -ForegroundColor Cyan
 foreach ($e in (Get-Content $archivoRespaldo -Raw | ConvertFrom-Json)) {
     try {
         if ($e.Existia) {
@@ -63,7 +63,7 @@ foreach ($e in (Get-Content $archivoRespaldo -Raw | ConvertFrom-Json)) {
 }
 
 # --- 2. Recall ----------------------------------------------------------------
-Write-Host "`n[2/4] Recall" -ForegroundColor Cyan
+Write-Host "`n[2/5] Recall" -ForegroundColor Cyan
 $archivoRecall = Join-Path $respaldo 'estado-recall.txt'
 if ((Test-Path $archivoRecall) -and ((Get-Content $archivoRecall -Raw).Trim() -eq 'Enabled')) {
     try {
@@ -77,7 +77,7 @@ if ((Test-Path $archivoRecall) -and ((Get-Content $archivoRecall -Raw).Trim() -e
 }
 
 # --- 3. DiagTrack -------------------------------------------------------------
-Write-Host "`n[3/4] DiagTrack" -ForegroundColor Cyan
+Write-Host "`n[3/5] DiagTrack" -ForegroundColor Cyan
 $archivoSvc = Join-Path $respaldo 'estado-diagtrack.txt'
 if (Test-Path $archivoSvc) {
     $tipo = (Get-Content $archivoSvc -Raw).Trim()
@@ -97,8 +97,44 @@ if (Test-Path $archivoSvc) {
     Write-Host '  DiagTrack no fue modificado. Sin cambios.'
 }
 
-# --- 4. Apps ------------------------------------------------------------------
-Write-Host "`n[4/4] Apps" -ForegroundColor Cyan
+# --- 4. WSAIFabricSvc ----------------------------------------------------------
+Write-Host "`n[4/5] WSAIFabricSvc" -ForegroundColor Cyan
+$archivoFabric = Join-Path $respaldo 'estado-wsaifabric.txt'
+if (Test-Path $archivoFabric) {
+    $partes    = (Get-Content $archivoFabric -Raw).Trim().Split(',')
+    $inicio    = $partes[0]
+    $retrasado = '0'
+    if ($partes.Count -gt 1) { $retrasado = $partes[1] }
+    $modo = $null
+    if ($inicio -eq '2' -and $retrasado -eq '1') { $modo = 'delayed-auto' }
+    elseif ($inicio -eq '2') { $modo = 'auto' }
+    elseif ($inicio -eq '3') { $modo = 'demand' }
+    elseif ($inicio -eq '4') { $modo = 'disabled' }
+    if ($null -eq $modo) {
+        Write-Host "  Tipo de inicio original desconocido ('$inicio'). Sin cambios."
+    } else {
+        try {
+            $salida = & sc.exe config WSAIFabricSvc 'start=' $modo
+            if ($LASTEXITCODE -ne 0) {
+                Anotar-Error "WSAIFabricSvc: sc.exe devolvio codigo $LASTEXITCODE. $salida"
+            } else {
+                $nuevo = "$((Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\WSAIFabricSvc').Start)"
+                if ($nuevo -eq $inicio) {
+                    Write-Host "  OK  WSAIFabricSvc restaurado ($modo, comprobado)"
+                } else {
+                    Anotar-Error "WSAIFabricSvc quedo con Start=$nuevo, se esperaba $inicio"
+                }
+            }
+        } catch {
+            Anotar-Error "WSAIFabricSvc: $($_.Exception.Message)"
+        }
+    }
+} else {
+    Write-Host '  WSAIFabricSvc no fue modificado. Sin cambios.'
+}
+
+# --- 5. Apps ------------------------------------------------------------------
+Write-Host "`n[5/5] Apps" -ForegroundColor Cyan
 $archivoApps = Join-Path $respaldo 'apps-quitadas.txt'
 if (Test-Path $archivoApps) {
     Write-Host '  Estas apps se quitaron. Si quieres alguna, reinstalala desde Microsoft Store:'
@@ -110,7 +146,7 @@ if (Test-Path $archivoApps) {
 # --- Resumen ------------------------------------------------------------------
 if ($script:errores -eq 0) {
     # Renombrar los archivos de estado usados para que una futura ejecucion de 01 registre el estado nuevo
-    foreach ($f in @($archivoRespaldo, $archivoRecall, $archivoSvc, $archivoApps)) {
+    foreach ($f in @($archivoRespaldo, $archivoRecall, $archivoSvc, $archivoFabric, $archivoApps)) {
         if (Test-Path $f) {
             $nuevo = [System.IO.Path]::GetFileNameWithoutExtension($f) + "-usado-$fecha" + [System.IO.Path]::GetExtension($f)
             Rename-Item -Path $f -NewName $nuevo
