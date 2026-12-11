@@ -84,6 +84,7 @@ Guarda los tres scripts en una carpeta y deja que el propio analizador de PowerS
     | 01-Aplicar.ps1 | EFB094AC8F698DA3C5DD90DC302614637ECE8FF2B1F8693E6412E50A6E923456 |
     | 02-Verificar.ps1 | 062D43BB972C168519BE0B4B5812E28A8BF452FA077ADBD09956AFC1BD647FF4 |
     | 03-Revertir.ps1 | 540E628942C23F294AD0F32F1013E02EAF5C19CB586150BEA9843FD90820B293 |
+    | 04-Monitorear-IA.ps1 | 575590E5D159278B424F6B1987C9E918ADA71D23A56F5C8C8C6AF8CC7F62C528 |
 
 4. Revisa la sintaxis con el analizador oficial de PowerShell. Esto **no ejecuta** los scripts, solo los lee:
 
@@ -262,6 +263,34 @@ Si aplicaste Widgets con gpedit, pon también **Permitir widgets** en **No confi
 
 **Con el punto de restauración:** presiona **Windows + R**, escribe `rstrui.exe` y elige el punto "Antes de debloat …". Presiona antes **Detectar programas afectados** para ver qué se desinstalaría. Esto regresa el registro y la configuración del sistema, y quita programas, drivers y actualizaciones instalados después del punto. Las apps quitadas pueden no volver, así que reinstálalas desde la Tienda si las necesitas. Tus archivos personales no se tocan.
 
+## Monitorear la memoria de la IA de Windows (04-Monitorear-IA.ps1)
+
+En las PC Copilot+, los procesos **WorkloadsSessionHost** (IA de Windows, servidos por WSAIFabricSvc) cargan modelos en memoria. Lo normal es que suban durante unos minutos y vuelvan a bajar solos. Este script **solo lee**: mide cada minuto y guarda todo en un CSV que puedes abrir en Excel.
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\04-Monitorear-IA.ps1
+```
+
+Ejecútalo de preferencia en **Terminal (Administrador)**, para que pueda leer la memoria de todos los procesos. Presiona **Ctrl+C** para terminar y ver el resumen.
+
+| Opción | Valor por defecto | Qué hace |
+| --- | --- | --- |
+| `-IntervaloSegundos` | 60 | Cada cuánto mide (de 5 a 3600). |
+| `-DuracionMinutos` | 0 (sin límite) | Termina solo después de esos minutos. |
+| `-UmbralWorkloadsMB` | 5120 | Alerta si WorkloadsSessionHost supera esta memoria… |
+| `-MinutosSostenido` | 15 | …durante al menos estos minutos seguidos (los picos cortos no cuentan). |
+| `-UmbralRamLibreGB` | 4 | Alerta si la RAM libre baja de este valor. |
+| `-Sonido` | apagado | Pitido cuando hay alerta. |
+| `-Carpeta` | Documentos\MonitorIA | Dónde guardar el CSV. |
+
+Ejemplo de 8 horas con pitido: `powershell.exe -ExecutionPolicy Bypass -File .\04-Monitorear-IA.ps1 -DuracionMinutos 480 -Sonido`
+
+**Cómo leerlo:**
+
+- **Normal:** picos de unos minutos que vuelven a la base, sin alertas. En la prueba del 11 de diciembre de 2026 (31 GB de RAM) la base fue de unos 1.95 GB, el máximo de 2.96 GB y la RAM libre nunca bajó de 13.7 GB.
+- **Revisar:** alertas de WorkloadsSessionHost sostenido por encima del umbral, RAM libre baja mientras trabajas o juegas, o "Informe de errores de Windows" activo en muchas mediciones.
+- **"Sin mediciones desde…":** el equipo se suspendió. No es un error.
+
 ## Mantenimiento después de actualizaciones grandes
 
 Después de cada actualización anual de Windows (por ejemplo, de 26H2 a 27H2), ejecuta `02-Verificar.ps1`. Si marca alguna `FALLA`, ejecuta otra vez `01-Aplicar.ps1` y reinicia.
@@ -277,6 +306,7 @@ Después de cada actualización anual de Windows (por ejemplo, de 26H2 a 27H2), 
 | `01-Aplicar.ps1` | 413 | Crea el punto de restauración, guarda el respaldo, aplica las políticas, quita Recall y las apps, pone WSAIFabricSvc en Manual y opcionalmente apaga DiagTrack | Sí |
 | `02-Verificar.ps1` | 202 | Revisa políticas, Recall, apps y servicios, y hace una búsqueda real en Windows Update | No |
 | `03-Revertir.ps1` | 163 | Restaura los valores del respaldo, Recall, DiagTrack y WSAIFabricSvc, y lista las apps para reinstalarlas | Sí |
+| `04-Monitorear-IA.ps1` | 157 | Registra memoria de la IA de Windows, RAM libre y WSAIFabricSvc en un CSV, con alertas y resumen | No |
 
 Todos se detienen si no se ejecutan como administrador (`#Requires -RunAsAdministrator`) o si se abren en PowerShell 7. Los respaldos y registros quedan en `C:\DebloatRespaldo`: no borres esa carpeta mientras quieras poder revertir.
 
